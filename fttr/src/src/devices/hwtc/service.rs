@@ -36,15 +36,22 @@ pub(super) fn configure_profile(
     match profile {
         super::Profile::V152 => verify_equipment_id(&mut session, b"V152", "V152")?,
         super::Profile::K155 => verify_equipment_id(&mut session, b"K155-11", "K155-11")?,
+        super::Profile::K662d => verify_equipment_id(&mut session, b"K662d", "K662d")?,
         super::Profile::Standard => {}
     }
     // FTTR edge ONUs (K153-class) close the optic and stay silent for five
     // minutes unless the OLT writes their OLT-type state (proprietary ME
     // 65423). Probe once here; devices without the entity are a clean no-op.
     let edge_olt_type = super::edge_olt_type::negotiate(&mut session)?;
+    if profile == super::Profile::K662d {
+        super::k662d::service::verify_identity(&mut session)?;
+    }
     // Dispatch is vendor-wide by request. Confirm the live ONU-G vendor before
     // any profile writes; per-model topology still requires validation.
     // The live MIB exposes these ONU-created endpoints and priority queues.
+    // These are discovery probes on the narrowest mask (0x8000), not writes:
+    // result 9 means the ONU refuses to report that attribute, NOT absence,
+    // so record it and keep going instead of failing the whole service worker.
     for (class, instance) in [
         (262, 0x8000),
         (277, 0x8000),
@@ -52,7 +59,17 @@ pub(super) fn configure_profile(
         (11, 0x102),
         (329, 0x601),
     ] {
-        session.get(class, instance, 0x8000)?;
+        if let Err(error) = session.get(class, instance, 0x8000) {
+            if crate::pon_engine::omci::error::result_code(&error) == Some(9)
+                || crate::pon_engine::omci::error::is_absent(&error)
+            {
+                println!(
+                    "HWTC_OPTIONAL_GET_SKIPPED class={class} instance={instance:04x}: {error}"
+                );
+                continue;
+            }
+            return Err(error);
+        }
     }
     crate::omci_auth::admit(id, || Ok(()))?;
     let port = platform.resources().onu(id)?.gem_id;

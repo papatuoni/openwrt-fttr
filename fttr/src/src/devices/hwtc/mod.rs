@@ -3,6 +3,7 @@ mod bridge;
 pub mod cwmp;
 pub(crate) mod edge_olt_type;
 pub mod k155;
+pub mod k662d;
 pub mod service;
 #[cfg(feature = "smartlink")]
 pub(crate) mod subgateway;
@@ -22,12 +23,17 @@ pub enum Profile {
     Standard,
     K155,
     V152,
+    K662d,
 }
 
 pub fn profile(equipment: Option<&str>) -> Profile {
     match equipment {
         Some("K155-11") => Profile::K155,
         Some("V152") => Profile::V152,
+        // ME 257 equipment_id on the K662d sub-gateway reads back as "K662d";
+        // CWMP ProductClass reports the same string. Keep the vendor profile
+        // instead of falling through to the unsupported-bridge gate.
+        Some("K662d") => Profile::K662d,
         _ => Profile::Standard,
     }
 }

@@ -1,6 +1,9 @@
 //! Explicit contract identifiers; an unavailable profile never silently falls back.
 use super::{contract::Contract, vendor};
-pub const VERSION: u32 = 5;
+// Bumped when the K662d contract became writable: cwmp/cache.rs invalidates
+// cached capability scope on contract_version change, and cwmp/runtime.rs
+// includes VERSION in the desired-state scope hash.
+pub const VERSION: u32 = 6;
 pub fn available() -> Vec<&'static Contract> {
     let specialized: &[&Contract] = &[
         #[cfg(feature = "device-hl202")]
@@ -11,6 +14,8 @@ pub fn available() -> Vec<&'static Contract> {
         &crate::devices::hwtc::cwmp::V152_CONTRACT,
         #[cfg(feature = "device-hwtc")]
         &crate::devices::hwtc::cwmp::K155_CONTRACT,
+        #[cfg(feature = "device-hwtc")]
+        &crate::devices::hwtc::cwmp::K662D_CONTRACT,
         #[cfg(feature = "device-zte")]
         &crate::devices::zte::g1612::cwmp::CONTRACT,
         #[cfg(feature = "device-zte")]

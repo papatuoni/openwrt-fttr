@@ -331,7 +331,7 @@ impl Adapter {
             #[cfg(feature = "device-hwtc")]
             Self::Hwtc(hwtc::Profile::V152) => BusinessPhase::WanBootstrapPending,
             #[cfg(feature = "device-hwtc")]
-            Self::Hwtc(hwtc::Profile::K155 | hwtc::Profile::Standard) => BusinessPhase::Verifying,
+            Self::Hwtc(hwtc::Profile::K155 | hwtc::Profile::Standard | hwtc::Profile::K662d) => BusinessPhase::Verifying,
             #[cfg(feature = "device-hl202")]
             Self::Hl202 => BusinessPhase::Verifying,
             #[cfg(feature = "device-star")]
@@ -373,6 +373,7 @@ impl Adapter {
             Self::Hwtc(profile) => match profile {
                 hwtc::Profile::K155 => hwtc::k155::service::configure(platform, id, Some(token)),
                 hwtc::Profile::V152 => hwtc::v152::service::configure(platform, id, Some(token)),
+                hwtc::Profile::K662d => hwtc::k662d::service::configure(platform, id, Some(token)),
                 hwtc::Profile::Standard => hwtc::service::configure(platform, id, Some(token)),
             },
             #[cfg(feature = "device-star")]
@@ -426,11 +427,13 @@ pub fn select_with_serial(
     }
     #[cfg(feature = "device-hwtc")]
     if vendor == "HWTC" {
-        // Only the two verified Huawei models keep the fixed vendor topology.
+        // Only the verified Huawei models keep the fixed vendor topology.
         // Any other Huawei ONT (e.g. HG8010C) has a different MIB and goes
         // through the vendor-neutral generic bridge instead.
         match hwtc::profile(equipment) {
-            profile @ (hwtc::Profile::K155 | hwtc::Profile::V152) => return Adapter::Hwtc(profile),
+            profile @ (hwtc::Profile::K155
+            | hwtc::Profile::V152
+            | hwtc::Profile::K662d) => return Adapter::Hwtc(profile),
             hwtc::Profile::Standard => {}
         }
     }
@@ -677,6 +680,15 @@ mod tests {
             assert_eq!(
                 select("HWTC", &identity).verification_status(),
                 BusinessPhase::WanBootstrapPending
+            );
+            identity.equipment_id = Some("K662d".into());
+            assert_eq!(
+                select("HWTC", &identity),
+                Adapter::Hwtc(hwtc::Profile::K662d)
+            );
+            assert_eq!(
+                select_explicit("hwtc", "HWTC", &identity, None),
+                Adapter::Hwtc(hwtc::Profile::K662d)
             );
             identity.equipment_id = Some("OTHER-HWTC".into());
             assert_eq!(select("HWTC", &identity), Adapter::Unavailable);

@@ -57,3 +57,23 @@ pub const K155_CONTRACT: Contract = Contract {
     },
     ..hw::BASE
 };
+
+// K662d FTTR sub-gateway. Identity is corroborated by ME 257 equipment_id
+// "K662d" and CWMP ProductClass "K662d"; the hex CPE SerialNumber matches the
+// HWTC vendor-code rule in devices::matches_cwmp_adapter. Reuse the verified
+// HWTC 2.4G/5G SSID instance map so the ACS can actually write WLAN, and keep
+// binding unverified: no LAN/SSID binding evidence exists for this model.
+pub const K662D_CONTRACT: Contract = Contract {
+    id: fttr_core::cwmp_ids::HWTC_K662D,
+    writes_verified: true,
+    wlan: WlanContract {
+        radio_slots: TR098_SLOTS,
+        ..hw::BASE.wlan
+    },
+    capability_groups: Capabilities {
+        wan: Support::Supported,
+        wlan: Support::Supported,
+        binding: Support::Unverified,
+    },
+    ..hw::BASE
+};
