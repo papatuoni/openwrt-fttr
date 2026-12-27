@@ -200,19 +200,26 @@ impl Desired {
         self.dhcp && self.dns().is_some_and(|c| c.advertise_dns)
     }
     fn dhcp_options(&self) -> Vec<String> {
-        vec![
-            if self.management_gateway {
-                format!("3,{}", self.address)
-            } else {
-                "3".into()
-            },
-            if self.advertise_dns() {
-                format!("6,{}", self.address)
-            } else {
-                "6".into()
-            },
-        ]
+        let mut options = vec![
+            if self.management_gateway { format!("3,{}", self.address) } else { "3".into() },
+            if self.advertise_dns() { format!("6,{}", self.address) } else { "6".into() },
+        ];
+        if self.enabled && self.dhcp && !self.management.acs_url.is_empty() {
+            let url = self.management.acs_url.as_bytes();
+            if url.len() <= 255 {
+                let mut sub = Vec::with_capacity(2 + url.len());
+                sub.push(1u8);
+                sub.push(url.len() as u8);
+                sub.extend_from_slice(url);
+                options.push(format!(
+                    "43,{}",
+                    sub.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(":")
+                ));
+            }
+        }
+        options
     }
+
     fn previous_network(&self, previous: &Desired) -> Desired {
         let mut previous = previous.clone();
         if !self.advertise_dns() {
@@ -1103,11 +1110,12 @@ fn plan_resources(
                         "existing DHCP DNS option conflicts with dns_redirect: {id}"
                     ));
                 }
-                // Only the management router and DNS options are owned here.
+                // Router, DNS and the auto-provisioned ACS bootstrap (option 43)
+                // are owned here; every other existing option is preserved.
                 value.extend(
                     old.into_iter()
                         .flatten()
-                        .filter(|v| !matches!(dhcp_option_kind(v), (false, Some(3 | 6))))
+                        .filter(|v| !matches!(dhcp_option_kind(v), (false, Some(3 | 6 | 43))))
                         .cloned(),
                 );
             }
@@ -1800,7 +1808,7 @@ mod tests {
         let actions = plan(&on, &actual).unwrap();
         assert_eq!(
             actions.iter().find(|a| a.key == option_key).unwrap().value,
-            ["3", "6,192.0.2.1", other]
+            ["3", "6,192.0.2.1", "43,01:1a:68:74:74:70:3a:2f:2f:31:39:32:2e:30:2e:32:2e:31:3a:37:35:34:37:2f:63:77:6d:70", other]
         );
         let mut active = expected(&on);
         active
@@ -1814,7 +1822,7 @@ mod tests {
         let actions = plan(&off, &active).unwrap();
         assert_eq!(
             actions.iter().find(|a| a.key == option_key).unwrap().value,
-            ["3", "6", other]
+            ["3", "6", "43,01:1a:68:74:74:70:3a:2f:2f:31:39:32:2e:30:2e:32:2e:31:3a:37:35:34:37:2f:63:77:6d:70", other]
         );
         assert!(actions
             .iter()
@@ -1967,7 +1975,11 @@ mod tests {
         let default_expected = expected(&d);
         assert_eq!(
             default_expected["dhcp.fttr_tr069"].options["dhcp_option"],
-            vec!["3", "6"]
+            vec![
+                "3",
+                "6",
+                "43,01:1a:68:74:74:70:3a:2f:2f:31:39:32:2e:30:2e:32:2e:31:3a:37:35:34:37:2f:63:77:6d:70"
+            ]
         );
         assert_eq!(
             default_expected["firewall.fttr_tr069"].options["forward"],
@@ -1978,7 +1990,11 @@ mod tests {
         let gateway_expected = expected(&d);
         assert_eq!(
             gateway_expected["dhcp.fttr_tr069"].options["dhcp_option"],
-            vec!["3,192.0.2.1", "6"]
+            vec![
+                "3,192.0.2.1",
+                "6",
+                "43,01:1a:68:74:74:70:3a:2f:2f:31:39:32:2e:30:2e:32:2e:31:3a:37:35:34:37:2f:63:77:6d:70"
+            ]
         );
         assert_eq!(
             gateway_expected["firewall.fttr_tr069"].options["forward"],

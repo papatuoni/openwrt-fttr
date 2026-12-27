@@ -568,7 +568,45 @@ fn ensure_gem_ctp(
         }
     }
 
-    let current = session.read_attributes(268, port, &[1, 2, 3])?;
+    let current = match session.read_attributes(268, port, &[1, 2, 3]) {
+        Ok(current) => current,
+        Err(error) if result_code(&error) == Some(9) => {
+            // A wide-mask GET on an EXISTING ME 268 can legitimately return
+            // result 9 ("unsupported attribute mask") on shipping ONUs.
+            // Result 9 never proves absence. Retry with the narrowest identity
+            // mask; if the ONU still refuses to report, the CTP is
+            // device-owned and undecidable, so preserve it rather than
+            // deleting/rewriting it or failing the whole profile.
+            println!("GEM_CTP_MASK_REJECTED instance={port:04x}; narrowing probe");
+            match session.read_attributes(268, port, &[1]) {
+                Ok(narrow) => {
+                    let mismatched = narrow.attributes.iter().any(|a| {
+                        a.definition.index == expected[0].0 && a.value != expected[0].1
+                    });
+                    if mismatched {
+                        return Err(io::Error::new(
+                            io::ErrorKind::InvalidData,
+                            format!(
+                                "GEM CTP {port:04x} has a different Port-ID; refusing to modify it"
+                            ),
+                        ));
+                    }
+                    println!(
+                        "GEM_CTP_REPORT_MASK_REJECTED instance={port:04x}; leaving device-owned CTP untouched"
+                    );
+                    return Ok(());
+                }
+                Err(narrow_error)
+                    if result_code(&narrow_error) == Some(9) || is_absent(&narrow_error) =>
+                {
+                    println!("GEM_CTP_PROBE_UNDECIDED instance={port:04x}; keeping device state");
+                    return Ok(());
+                }
+                Err(narrow_error) => return Err(narrow_error),
+            }
+        }
+        Err(error) => return Err(error),
+    };
     let differs = |(index, value): &(u8, V)| {
         !current
             .attributes
